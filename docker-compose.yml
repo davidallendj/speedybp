@@ -1,0 +1,18 @@
+services:
+  speedybp:
+    build: ""
+    container_name: speedybp
+    hostname: speedybp
+    ports:
+      - 5000:5000
+    healthcheck:
+      test: ["CMD", "curl", "-k", "http://localhost:5000/status"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+    secrets:
+      - password
+
+secrets:
+  speedybp_password:
+    file: examples/secrets/password.txt
