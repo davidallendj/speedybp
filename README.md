@@ -1,6 +1,6 @@
 # Speedy Blog Pages (speedybp)
 
-The `speedybp` service aims to expedite and streamline the process of making a blog by simplifying the conversion of markdown to ready-to-use HTML. This service works great if you're already knee-deep into the micro-service architecture and if you use OCI containers.
+The `speedybp` service aims to expedite and streamline the process of making a blog by simplifying the conversion of markdown to ready-to-use HTML. This service works great if you don't want to use filesystem routing for your blog and if you're already knee-deep into the micro-service architecture with OCI containers.
 
 There are already plenty of plugins that do "markdown-to-HTML" part in JavaScript (like remark), but personally, I found them a bit difficult and tedious to set up. So... I decided why not make an easy-to-use simple service in Go that does everything I need it to do, including...
 
