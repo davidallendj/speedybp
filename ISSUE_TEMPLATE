@@ -1,0 +1,22 @@
+---
+name: 'New Feature Template'
+about: 'This template is for feature request.'
+title: '[FEATURE] '
+ref: 'main'
+labels:
+  - feature
+---
+
+### Feature Description
+
+Give a brief description about the new feature. Describe it as much detail as possible and give examples when necessary. Tell us why we need this feature, its use cases, and/or how it may affect users.
+
+
+### Proposed Changes
+
+What changes would need to be made to the existing code? Would this require new code, refactor, rewrite, removal? If possible, make a list of actionable tasks that need to be done to complete this feature. 
+
+
+### Additional Context
+
+Provide any additional context needed to implement
