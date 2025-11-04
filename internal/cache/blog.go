@@ -1,15 +1,30 @@
 package cache
 
-import "github.com/davidallendj/speedybp/internal/blog"
+import "git.towk2.me/towk/speedybp/internal/blog"
 
 type BlogStorage Storage[blog.Blog]
 
 func (bs *BlogStorage) Create(object *blog.Blog) (*blog.Blog, error) {
-
+	var (
+		b = &blog.Blog{}
+	)
+	return b, nil
 }
 
-func (bs *BlogStorage) List() []*blog.Blog {
-
+func (bs *BlogStorage) Get(id string) (*blog.Blog, error) {
+	var (
+		b = &blog.Blog{}
+	)
+	return b, nil
 }
 
-func (bs *BlogStorage) Get(id string) (*blog.Blog, error)
+func (bs *BlogStorage) Update() (*blog.Blog, error) {
+	var (
+		b = &blog.Blog{}
+	)
+	return b, nil
+}
+
+func (bs *BlogStorage) Delete(id string) {
+
+}

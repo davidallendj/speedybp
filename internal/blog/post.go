@@ -3,27 +3,17 @@ package blog
 import (
 	b64 "encoding/base64"
 	"fmt"
+	"maps"
 	"time"
+
+	"git.towk2.me/towk/speedybp/internal/util/randomx"
 
 	"github.com/goccy/go-json"
 )
 
-type frontmatter map[string]any
-type contents []byte
-type post struct {
-	Id          string    `json:"id"`
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	Tags        []string  `json:"tags"`
-	Authors     []string  `json:"authors"`
-	Footer      []string  `json:"footer"`
-	CreatedAt   time.Time `json:"created_at"`
-	LastUpdated time.Time `json:"last_updated"`
-	Contents    []byte    `json:"contents"`
-}
-
-func NewPost() post {
-	return post{
+func NewPost(id string, metadata Metadata) Post {
+	post := Post{
+		ID:          randomx.String(12),
 		Title:       "",
 		Description: "",
 		Tags:        []string{},
@@ -33,10 +23,39 @@ func NewPost() post {
 		Contents:    []byte{},
 		Footer:      []string{},
 	}
+	if id != "" {
+		post.ID = id
+	}
+	if metadata != nil {
+		post.MapToHeader(metadata)
+	}
+	return post
+}
+
+func (p *Post) MapToHeader(header map[string]any) {
+	keys := maps.Keys(header)
+	for key := range keys {
+		switch key {
+		case "title":
+			p.Title = header[key].(string)
+		case "description":
+			p.Description = header[key].(string)
+		case "authors":
+			p.Tags = header[key].([]string)
+		case "created_at":
+			p.CreatedAt = header[key].(time.Time)
+		case "last_updated":
+			p.LastUpdated = header[key].(time.Time)
+		case "contents":
+			p.Contents = header[key].([]byte)
+		case "footer":
+			p.Footer = header[key].([]string)
+		}
+	}
 }
 
 // Header returns post as a frontmatter map (i.e. map[string]any)
-func (p *post) Header() frontmatter {
+func (p *Post) Header() frontmatter {
 	return frontmatter{
 		"title":        p.Title,
 		"descritption": p.Description,
@@ -62,7 +81,7 @@ func (fm *frontmatter) ToString() (string, error) {
 	return string(bytes), nil
 }
 
-func Encode(post *post) ([]byte, error) {
+func Encode(post *Post) ([]byte, error) {
 	var (
 		bytes []byte
 		err   error
@@ -74,10 +93,10 @@ func Encode(post *post) ([]byte, error) {
 	return []byte(b64.URLEncoding.EncodeToString(bytes)), nil
 }
 
-func Decode(encoded []byte) (*post, error) {
+func Decode(encoded []byte) (*Post, error) {
 	var (
 		bytes []byte
-		post  *post
+		post  *Post
 		err   error
 	)
 	bytes, err = b64.URLEncoding.DecodeString(string(encoded))
