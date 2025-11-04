@@ -1,6 +1,6 @@
 package main
 
-import "github.com/davidallendj/speedybp/cmd"
+import "git.towk2.me/towk/speedybp/cmd"
 
 func main() {
 	cmd.Execute()
