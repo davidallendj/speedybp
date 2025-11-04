@@ -1,7 +1,7 @@
 package cmd
 
 import (
-	"github.com/davidallendj/speedybp/internal/blog"
+	"git.towk2.me/towk/speedybp/internal/blog"
 	"github.com/spf13/cobra"
 )
 

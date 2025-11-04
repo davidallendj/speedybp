@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"os"
 
+	"git.towk2.me/towk/speedybp/internal/config"
 	"github.com/OpenCHAMI/configurator/pkg/util"
-	"github.com/davidallendj/speedybp/internal/config"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
 )

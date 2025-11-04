@@ -3,7 +3,7 @@ package cmd
 import (
 	"os"
 
-	"github.com/davidallendj/speedybp/internal/config"
+	"git.towk2.me/towk/speedybp/internal/config"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v2"

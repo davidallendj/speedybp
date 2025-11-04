@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/davidallendj/speedybp/internal/server"
+	"git.towk2.me/towk/speedybp/internal/server"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
 )
