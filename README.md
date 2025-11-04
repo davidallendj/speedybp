@@ -4,21 +4,22 @@ The `speedybp` service aims to expedite and streamline the process of making a b
 
 There are already plenty of plugins that do "markdown-to-HTML" part in JavaScript (like remark), but personally, I found them a bit difficult and tedious to set up. So... I decided why not make an easy-to-use simple service in Go that does everything I need it to do, including...
 
-## Features 
+## Features
 
 - Upload a single complete Markdown file as input
 - Split the frontmatter from the blog post contents
 - Generate a TOC using the content headers with links
 - Aggregate blog posts metadata to build a blog index page
+- Host content as a micro-service without the need for JavaScript
 
 ## Building the Executable
 
 This is done like any typical Go project, so there are no surprises here:
 
 ```bash
-git clone https://github.com/davidallendj/speedybp
-cd speedybp 
-go mod tidy && go build 
+git clone https://git.towk2.me/towk/speedybp
+cd speedybp
+go mod tidy && go build
 ```
 
 The Docker container copies the binary into the container, so make sure you do the step above before building the container.
@@ -50,7 +51,7 @@ cd path/to/blog/directory
 speedybp blog init
 ```
 
-Next, upload the contents of the blog to the `speedybp` service. This will invoke a recursive search for `*.md` in all of the sub-directories of the specified path. 
+Next, upload the contents of the blog to the `speedybp` service. This will invoke a recursive search for `*.md` in all of the sub-directories of the specified path.
 
 ```bash
 speedy blog upload path/to/blog/directory
@@ -59,7 +60,7 @@ cd path/to/blog/directory
 speedybp blog upload
 ```
 
-To add a single post to our new blog later, we can use the `post` subcommand. 
+To add a single post to our new blog later, we can use the `post` subcommand.
 
 ```bash
 speedybp blog --id my-new-blog post path/to/post/markdown.md
@@ -93,4 +94,4 @@ type post struct {
 }
 ```
 
-Each blog post MUST be associated with an existing blog. 
+Each blog post MUST be associated with an existing blog.
