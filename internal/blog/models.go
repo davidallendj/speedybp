@@ -3,10 +3,15 @@ package blog
 import "time"
 
 type (
-	Metadata    map[string]any
-	frontmatter Metadata
-	Blog        struct {
-		Id          string          `json:"id"`
+	KVData      map[string]any
+	frontmatter KVData
+	Metadata    struct {
+		HomeIndexURL string `json:"home_index_url"`
+		PostCount    int    `json:"post_count"`
+		PostsPerPage int    `json:"post_per_page"`
+	}
+	Blog struct {
+		ID          string          `json:"id"`
 		Name        string          `json:"name"`
 		Description string          `json:"description"`
 		Version     string          `json:"version"`
@@ -14,6 +19,7 @@ type (
 		LastUpdated time.Time       `json:"last_updated"`
 		RootPath    string          `json:"root_path"`
 		Metadata    Metadata        `json:"metadata"`
+		Data        KVData          `json:"data"`
 		Owner       string          `json:"owner"`
 		posts       map[string]Post `json:"-"`
 	}

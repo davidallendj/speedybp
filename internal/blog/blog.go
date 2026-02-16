@@ -14,19 +14,23 @@ import (
 	"github.com/goccy/go-json"
 )
 
-// NewBlog creates a new Blog with default values but does not initialize (i.e. create blog collection at path).
+// NewBlog creates a new Blog with default values but does not initialize (i.e.
+// create blog collection at path).
 func NewBlog(id string, rootPath string) Blog {
 	return Blog{
-		Id:          id,
+		ID:          id,
 		CreatedAt:   time.Now(),
 		LastUpdated: time.Now(),
 		RootPath:    filepath.Clean(rootPath),
-		Metadata:    nil,
+		Metadata:    Metadata{},
 		posts:       map[string]Post{},
 	}
 }
 
-// Init initializes the Blog instance by creating the directory and default files for the blog collection. This function should only be used once and can be used after adding posts to the object. Otherwise, use the Save() function to save the Blog object at the specified path.
+// Init initializes the Blog instance by creating the directory and default
+// files for the blog collection. This function should only be used once and can
+// be used after adding posts to the object. Otherwise, use the Save() function
+// to save the Blog object at the specified path.
 func (b *Blog) Init() error {
 
 	// helper function to create files for initialization in an empty directory
@@ -90,7 +94,8 @@ func (b *Blog) Init() error {
 	return nil
 }
 
-// LoadPost loads a single post and returns a *Post object relative to basePath + blog.RootPath+id
+// LoadPost loads a single post and returns a *Post object relative to
+// basePath + blog.RootPath+id
 func (b *Blog) LoadPost(id string) (*Post, error) {
 	var (
 		path     = fmt.Sprintf("%s/%s", b.RootPath, id)
@@ -113,7 +118,8 @@ func (b *Blog) LoadPost(id string) (*Post, error) {
 	return post, nil
 }
 
-// LoadPosts walks the set root directory and stores post data for *.md and *.mdx files found
+// LoadPosts walks the set root directory and stores post data for *.md and
+// *.mdx files found
 func (b *Blog) LoadPosts() {
 	err := filepath.WalkDir(b.RootPath, func(path string, d fs.DirEntry, err error) error {
 		// handle errors before proceeding
@@ -189,9 +195,9 @@ func (b *Blog) AddPosts(posts ...Post) {
 
 // b.SavePost() writes the contents of an individual post to disk. This does NOT,
 // however, save the post contents in memory. To load the contents of the post
-// into memory, use AddPost() to add a completely new post, b.LoadPost() to read the
-// contents of a single post from disk, or b.Load() to load all of the contents of
-// of a blog.
+// into memory, use AddPost() to add a completely new post, b.LoadPost() to read
+// the contents of a single post from disk, or b.Load() to load all of the
+// contents of a blog.
 func (b *Blog) SavePost(post *Post) {
 
 }
@@ -217,12 +223,53 @@ func Load(path string) (*Blog, error) {
 	return &Blog{}, nil
 }
 
-// Save the blog collection at root path if initialized.
+func (b *Blog) Load(path string) error {
+	var (
+		blog     *Blog
+		contents []byte
+		err      error
+	)
+	contents, err = os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("failed to load blog contents: %v", err)
+	}
+
+	err = json.Unmarshal(contents, &blog)
+	if err != nil {
+		return fmt.Errorf("failed to unmarshal blog contents: %v", err)
+	}
+
+	return nil
+}
+
+func (b *Blog) LoadAtRootPath() error {
+	return b.Load(b.RootPath)
+}
+
+// Save the blog object relative to the root path if initialized. This does NOT save
+// all of the blog posts.
 func (b *Blog) Save(path string) error {
 	if !b.IsInitialized() {
 		return ErrNotInitialized
 	}
+
+	contents, err := json.Marshal(b)
+	if err != nil {
+		return fmt.Errorf("failed to marshal blog: %v", err)
+	}
+
+	// write the contents of the blog to a file
+	err = os.WriteFile(path, contents, 0o644)
+	if err != nil {
+		return fmt.Errorf("failed to write blog to '%s': %v", path, err)
+	}
+
 	return nil
+}
+
+// Save the blog collection at the root path if initialized.
+func (b *Blog) SaveAtRootPath() error {
+	return b.Save(b.RootPath)
 }
 
 // IsInitialized checks that the default directory and metadata

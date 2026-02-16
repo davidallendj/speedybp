@@ -11,7 +11,7 @@ import (
 	"github.com/goccy/go-json"
 )
 
-func NewPost(id string, metadata Metadata) Post {
+func NewPost(id string, metadata KVData) Post {
 	post := Post{
 		ID:          randomx.String(12),
 		Title:       "",
