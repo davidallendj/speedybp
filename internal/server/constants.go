@@ -12,7 +12,13 @@ const (
 	DEFAULT_TIMEOUT_IN_SECS    = 60
 	DEFAULT_PROFILES_MAX_COUNT = 256
 
-	FILE_METADATA          = ``
+	FILE_METADATA_TEMPLATE = `
+{
+	"id":          "{{ .ID }}",
+	"name":        "{{ .Name }}",
+	"description": "{{ .Description }}",
+}
+`
 	FILE_EXAMPLE_BLOG_POST = `
 # Illis laqueos teneri flammasque
 
@@ -87,6 +93,10 @@ nocte aspicis, lacusque. Fuit pthiam arvis, a inplet eramque impediebat,
 servatos cum exspectat cuncta, disponunt contraria explorat, **et amara**.
 
 
+`
+
+	FILE_DEFAULT_CONFIG = `
+# 
 `
 
 // makeshift.host: https://localhost:5050

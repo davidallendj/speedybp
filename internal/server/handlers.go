@@ -8,17 +8,32 @@ import (
 	"git.towk2.me/towk/speedybp/internal/blog"
 	"github.com/go-chi/chi"
 	"github.com/goccy/go-json"
+	"github.com/rs/zerolog/log"
 )
 
+// GetBlog loads a blog's metadata by ID and return as JSON response
 func (s *Server) GetBlog() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// Load blog metadata by ID and return in response
 		var (
-			err        error
-			contents   []byte
-			blogID     = chi.URLParam(r, "id")
-			loadedBlog = s.LoadBlogByID(blogID)
+			contents    []byte
+			contentType string
+			blogID      = chi.URLParam(r, "id")
+			loadedBlog  = s.LoadBlogByID(blogID)
+			err         error
 		)
+
+		// content type header must be application/json
+		contentType = r.Header.Get("Content-Type")
+		if contentType != "application/json" {
+			http.Error(
+				w,
+				"content type must be 'application/json'",
+				http.StatusBadRequest,
+			)
+			return
+		}
+
+		// marshal loaded blog metadata and send as JSON response
 		contents, err = json.Marshal(loadedBlog)
 		if err != nil {
 			http.Error(
@@ -28,7 +43,82 @@ func (s *Server) GetBlog() http.HandlerFunc {
 			)
 			return
 		}
-		w.Write(contents)
+
+		_, err = w.Write(contents)
+		if err != nil {
+			log.Error().Err(err).Msgf("failed to write response: %v", err)
+			return
+		}
+	}
+}
+
+func (s *Server) ListBlogs() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var (
+			contents []byte
+			blogs    []*blog.Blog
+			err      error
+		)
+
+		// get all entries at the server's root path for blogs
+		entries, err := os.ReadDir(s.PathForBlogs())
+		if err != nil {
+			log.Error().
+				Err(err).
+				Str("path", s.PathForBlogs()).
+				Msg("failed to read directory")
+			return
+		}
+
+		// check for blog metadata in each sub-directory
+		for _, entry := range entries {
+			// we're only interested in directories and not files
+			if !entry.IsDir() {
+				continue
+			}
+
+			// read the JSON metadata file for the blog
+			contents, err = os.ReadFile(entry.Name() + blog.RELPATH_MANIFEST)
+			if err != nil {
+				log.Error().
+					Err(err).
+					Str("path", entry.Name()+blog.RELPATH_MANIFEST).
+					Msg("failed to read blog metadata")
+				continue
+			}
+
+			var newBlog *blog.Blog
+			err = json.Unmarshal(contents, &newBlog)
+			if err != nil {
+				log.Error().
+					Err(err).
+					Str("path", entry.Name()+blog.RELPATH_MANIFEST).
+					Msg("failed to unmarshal blog metadata")
+				continue
+			}
+
+			blogs = append(blogs, newBlog)
+		}
+
+		// send the blog metadata back to the client
+		contents, err = json.Marshal(blogs)
+		if err != nil {
+			log.Error().
+				Err(err).
+				Msg("failed to marshal response content")
+			http.Error(
+				w,
+				fmt.Sprintf("failed to marshal response content: %v", err),
+				http.StatusInternalServerError,
+			)
+			return
+		}
+
+		_, err = w.Write(contents)
+		if err != nil {
+			log.Error().Err(err).Msgf("failed to write response: %v", err)
+			return
+		}
 	}
 }
 
