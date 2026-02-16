@@ -3,10 +3,9 @@ package cmd
 import (
 	"os"
 
-	"git.towk2.me/towk/speedybp/internal/config"
+	"git.towk2.me/towk/speedybp/internal/server"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
-	"gopkg.in/yaml.v2"
 )
 
 var configCmd = &cobra.Command{
@@ -21,13 +20,8 @@ var configCmd = &cobra.Command{
 	},
 	Run: func(cmd *cobra.Command, args []string) {
 		// generate a default config at paths
-		defaultConfig, err := yaml.Marshal(config.New())
-		if err != nil {
-			log.Error().Err(err).Msg("failed to marshal default config")
-			return
-		}
 		for _, path := range args {
-			os.WriteFile(path, defaultConfig, 0o766)
+			os.WriteFile(path, []byte(server.FILE_DEFAULT_CONFIG), 0o766)
 		}
 	},
 }
