@@ -61,7 +61,7 @@ func loadLocalTheme(root, stylesheet string, previous localTheme) (localTheme, e
 	if previous.info != nil && sameRevision(previous.info, info) {
 		return previous, nil
 	}
-	css, err := readLocalFile(file, info)
+	css, err := readLocalFile(file, info, maxStylesheetBytes)
 	if err != nil {
 		return localTheme{}, err
 	}

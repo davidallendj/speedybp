@@ -42,9 +42,23 @@ Use a folder containing only content you intend to publish: all visible
 Markdown files under it with a `.md` extension are eligible. Hidden files and
 folders, symlinks inside the folder, and non-Markdown files are not served.
 Local assets other than the opt-in theme stylesheet need separate hosting.
-`/blogs`, `/markdown`, `/status`, and `/_speedybp` are reserved. Markdown files
-larger than 1 MiB or two files mapping to the same URL cause startup to fail
-with an error.
+`/blogs`, `/markdown`, `/status`, and `/_speedybp` are reserved. By default,
+Markdown files larger than 10 MiB or two files mapping to the same URL cause
+startup to fail with an error.
+
+### Post size limit
+
+Local Markdown files and API post uploads are limited to 10 MiB by default.
+To disable only the post size limit:
+
+```sh
+speedybp serve ./my-blog --no-post-size-limit
+```
+
+This also works with `--store-only` for API uploads. Stylesheets, blog
+creation requests, and requests to the standalone Markdown renderer keep
+their 1 MiB limits. Leave the post limit enabled unless you trust the
+content and know the server has enough memory to render it.
 
 ### Try a custom theme
 
@@ -160,7 +174,8 @@ your published posts. Keep the original Markdown separately.
 | `DELETE /blogs/{blog_id}/posts/{post_id}` | Delete a post |
 | `DELETE /blogs/{blog_id}` | Delete a blog and its posts |
 
-Writes require `Authorization: Bearer <token>`. Uploads are limited to 1 MiB.
+Writes require `Authorization: Bearer <token>`. Uploads are limited to 10 MiB
+by default and return `413` if they exceed that limit.
 Publish responses include the post path in `Location` and return `201 Created`
 for a new post or `200 OK` for an update. A separate `POST /markdown/render`
 endpoint accepts JSON with base64-encoded Markdown in `contents` for rendering

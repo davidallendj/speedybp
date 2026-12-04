@@ -39,6 +39,7 @@ var serveCmd = &cobra.Command{
 		}
 		service.StoreOnly, _ = cmd.Flags().GetBool("store-only")
 		service.Stylesheet, _ = cmd.Flags().GetString("theme")
+		service.NoPostSizeLimit, _ = cmd.Flags().GetBool("no-post-size-limit")
 		if init, _ := cmd.Flags().GetBool("init"); init {
 			if err := service.Init(); err != nil {
 				log.Error().Err(err).Msg("failed to initialize data directory")
@@ -63,6 +64,7 @@ func init() {
 	serveCmd.Flags().String("host", "localhost:5555", "set the listening host[:port]")
 	serveCmd.Flags().Bool("init", false, "initialize the server at path")
 	serveCmd.Flags().Bool("store-only", false, "serve only API-published posts; do not load local Markdown")
+	serveCmd.Flags().Bool("no-post-size-limit", false, "disable the 10 MiB limit for local Markdown posts and uploads")
 	serveCmd.Flags().String("theme", "", "use theme.css, or set --theme=path/to/theme.css relative to the blog root")
 	serveCmd.Flags().Lookup("theme").NoOptDefVal = "theme.css"
 	serveCmd.MarkFlagsMutuallyExclusive("theme", "store-only")

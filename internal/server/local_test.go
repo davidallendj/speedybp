@@ -102,8 +102,8 @@ func TestInvalidLocalBlog(t *testing.T) {
 			writeLocalFile(t, root, "posts/index.md", "# Posts")
 			return root
 		}},
-		{"large page", "exceeds 1 MiB", func(t *testing.T, root string) string {
-			writeLocalFile(t, root, "large.md", strings.Repeat("x", (1<<20)+1))
+		{"large page", "exceeds 10 MiB", func(t *testing.T, root string) string {
+			writeLocalFile(t, root, "large.md", strings.Repeat("x", (10<<20)+1))
 			return root
 		}},
 	} {

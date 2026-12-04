@@ -86,7 +86,7 @@ func TestLocalInvalidReloadKeepsSnapshot(t *testing.T) {
 	if err := os.WriteFile(file, []byte("# Original"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	site, err := newLocalSite(root, "")
+	site, err := newLocalSite(root, "", defaultMaxPostBytes)
 	if err != nil {
 		t.Fatal(err)
 	}

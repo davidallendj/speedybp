@@ -23,11 +23,26 @@ import (
 
 type Server struct {
 	*http.Server
-	RootPath     string `json:"root"` // root path to Server data
-	StoreOnly    bool
-	Stylesheet   string
-	publishToken string
-	writeMu      sync.Mutex
+	RootPath        string `json:"root"` // root path to Server data
+	StoreOnly       bool
+	Stylesheet      string
+	NoPostSizeLimit bool
+	publishToken    string
+	writeMu         sync.Mutex
+}
+
+const (
+	mib                 = 1 << 20
+	defaultMaxPostBytes = 10 * mib
+	maxRequestBytes     = mib
+	maxStylesheetBytes  = mib
+)
+
+func (s *Server) maxPostBytes() int64 {
+	if s.NoPostSizeLimit {
+		return 0
+	}
+	return defaultMaxPostBytes
 }
 
 func New(host string) *Server {
@@ -95,7 +110,7 @@ func (s *Server) routes() (http.Handler, *localSite, error) {
 	if s.StoreOnly {
 		return router, nil, nil
 	}
-	site, err := newLocalSite(s.RootPath, s.Stylesheet)
+	site, err := newLocalSite(s.RootPath, s.Stylesheet, s.maxPostBytes())
 	if err != nil {
 		return nil, nil, fmt.Errorf("load local Markdown: %w", err)
 	}
@@ -150,7 +165,7 @@ func RenderHTML(w http.ResponseWriter, r *http.Request) {
 		err  error
 	)
 
-	body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, maxPublishBytes))
+	body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequestBytes))
 	if err != nil {
 		badBody(w, err)
 		return

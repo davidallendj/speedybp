@@ -14,8 +14,6 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-const maxPublishBytes = 1 << 20 // 1 MiB
-
 func (s *Server) getBlog(w http.ResponseWriter, r *http.Request) {
 	b := s.loadBlog(w, r)
 	if b != nil {
@@ -54,7 +52,7 @@ func (s *Server) createBlog(w http.ResponseWriter, r *http.Request) {
 	}
 	b := blog.NewBlog(id, s.PathForBlogWithID(id))
 	b.Name = id
-	r.Body = http.MaxBytesReader(w, r.Body, maxPublishBytes)
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	metadata := struct {
@@ -137,7 +135,10 @@ func (s *Server) createBlogPost(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "expected text/markdown", http.StatusUnsupportedMediaType)
 		return
 	}
-	document, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPublishBytes))
+	if limit := s.maxPostBytes(); limit > 0 {
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
+	}
+	document, err := io.ReadAll(r.Body)
 	if err != nil {
 		badBody(w, err)
 		return
@@ -232,7 +233,7 @@ func checkID(w http.ResponseWriter, id string) bool {
 func badBody(w http.ResponseWriter, err error) {
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
-		http.Error(w, "request body exceeds 1 MiB", http.StatusRequestEntityTooLarge)
+		http.Error(w, fmt.Sprintf("request body exceeds %d MiB", tooLarge.Limit/mib), http.StatusRequestEntityTooLarge)
 		return
 	}
 	http.Error(w, err.Error(), http.StatusBadRequest)

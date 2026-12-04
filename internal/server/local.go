@@ -18,7 +18,6 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-const maxLocalFileBytes = 1 << 20 // 1 MiB per source file
 const localReloadInterval = time.Second
 
 type localPage struct {
@@ -40,10 +39,11 @@ type localSnapshot struct {
 type localSite struct {
 	root       string
 	stylesheet string
+	postLimit  int64
 	current    atomic.Pointer[localSnapshot]
 }
 
-func newLocalSite(root, stylesheet string) (*localSite, error) {
+func newLocalSite(root, stylesheet string, postLimit int64) (*localSite, error) {
 	root, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		return nil, err
@@ -55,7 +55,7 @@ func newLocalSite(root, stylesheet string) (*localSite, error) {
 			return nil, err
 		}
 	}
-	site := &localSite{root: root, stylesheet: stylesheet}
+	site := &localSite{root: root, stylesheet: stylesheet, postLimit: postLimit}
 	snapshot, _, err := site.load(localSnapshot{})
 	if err != nil {
 		return nil, err
@@ -96,7 +96,7 @@ func (site *localSite) reload() error {
 }
 
 func (site *localSite) load(previous localSnapshot) (localSnapshot, bool, error) {
-	pages, changed, err := loadLocalPages(site.root, previous.pages, site.stylesheet != "")
+	pages, changed, err := loadLocalPages(site.root, previous.pages, site.stylesheet != "", site.postLimit)
 	if err != nil {
 		return localSnapshot{}, false, err
 	}
@@ -112,7 +112,7 @@ func (site *localSite) load(previous localSnapshot) (localSnapshot, bool, error)
 	return next, changed, nil
 }
 
-func loadLocalPages(root string, previous localPages, themed bool) (localPages, bool, error) {
+func loadLocalPages(root string, previous localPages, themed bool, postLimit int64) (localPages, bool, error) {
 	pages := make(localPages)
 	changed := false
 	err := filepath.WalkDir(root, func(filename string, entry fs.DirEntry, err error) error {
@@ -164,7 +164,7 @@ func loadLocalPages(root string, previous localPages, themed bool) (localPages, 
 			pages[key] = old
 			return nil
 		}
-		body, err := readLocalFile(filename, info)
+		body, err := readLocalFile(filename, info, postLimit)
 		if err != nil {
 			return fmt.Errorf("%s: %w", rel, err)
 		}
@@ -188,7 +188,8 @@ func sameRevision(a, b fs.FileInfo) bool {
 	return os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
 }
 
-func readLocalFile(filename string, expected fs.FileInfo) ([]byte, error) {
+// A zero limit allows files of any size.
+func readLocalFile(filename string, expected fs.FileInfo, limit int64) ([]byte, error) {
 	f, err := os.Open(filename)
 	if err != nil {
 		return nil, err
@@ -201,15 +202,19 @@ func readLocalFile(filename string, expected fs.FileInfo) ([]byte, error) {
 	if !sameRevision(expected, actual) {
 		return nil, fmt.Errorf("file changed while being opened")
 	}
-	if actual.Size() > maxLocalFileBytes {
-		return nil, fmt.Errorf("file exceeds 1 MiB")
+	var reader io.Reader = f
+	if limit > 0 {
+		if actual.Size() > limit {
+			return nil, fmt.Errorf("file exceeds %d MiB", limit/mib)
+		}
+		reader = io.LimitReader(f, limit+1)
 	}
-	body, err := io.ReadAll(io.LimitReader(f, maxLocalFileBytes+1))
+	body, err := io.ReadAll(reader)
 	if err != nil {
 		return nil, err
 	}
-	if len(body) > maxLocalFileBytes {
-		return nil, fmt.Errorf("file exceeds 1 MiB")
+	if limit > 0 && int64(len(body)) > limit {
+		return nil, fmt.Errorf("file exceeds %d MiB", limit/mib)
 	}
 	after, err := f.Stat()
 	if err != nil {

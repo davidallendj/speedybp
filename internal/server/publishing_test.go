@@ -128,7 +128,10 @@ func TestPublishingRejectsInvalidRequests(t *testing.T) {
 	request(routes, "POST", blogURL, "test-token", "", "", 201)
 	request(routes, "POST", postsURL, "test-token", "application/json", doc, 415)
 	request(routes, "POST", postsURL, "test-token", "text/markdown", "# No frontmatter", 400)
-	request(routes, "POST", postsURL, "test-token", "text/markdown", strings.Repeat("x", (1<<20)+1), 413)
+	oversized := request(routes, "POST", postsURL, "test-token", "text/markdown", strings.Repeat("x", (10<<20)+1), 413)
+	if !strings.Contains(oversized.Body.String(), "10 MiB") {
+		t.Fatalf("unexpected upload limit response: %s", oversized.Body.String())
+	}
 	request(routes, "POST", "/blogs/missing/posts", "test-token", "text/markdown", doc, 404)
 	request(routes, "GET", postsURL+"/intro", "", "", "", 404)
 	request(routes, "POST", postsURL, "test-token", "text/markdown", doc, 201)
