@@ -1,11 +1,16 @@
 package server
 
 import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"time"
 
 	"git.towk2.me/towk/speedybp/internal/blog"
@@ -18,52 +23,50 @@ import (
 
 type Server struct {
 	*http.Server
-	RootPath string `json:"root"` // root path to Server data
+	RootPath     string `json:"root"` // root path to Server data
+	StoreOnly    bool
+	Stylesheet   string
+	publishToken string
+	writeMu      sync.Mutex
 }
 
 func New(host string) *Server {
 	if host == "" {
-		host = "http://localhost:5051"
+		host = "localhost:5555"
 	}
 	return &Server{
-		Server:   &http.Server{Addr: host},
-		RootPath: ".",
+		Server:       &http.Server{Addr: host, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second},
+		RootPath:     ".",
+		publishToken: os.Getenv("SPEEDYBP_PUBLISH_TOKEN"),
 	}
 }
 
-// Init() sets up the default files and directories for the Server
+// Init prepares the server data directory.
 func (s *Server) Init() error {
-	// create the default directories
-	var err error
-	err = os.MkdirAll(s.RootPath, 0o777)
-	if err != nil {
-		return fmt.Errorf("failed to make server root path: %v", err)
-	}
-	log.Info().Str("path", s.RootPath).Msg("made server root directory")
-
-	err = os.MkdirAll(filepath.Dir(s.PathForExampleBlog()), 0o777)
-	if err != nil {
-		return fmt.Errorf("failed to make erver plugin path: %v", err)
-	}
-	log.Info().Str("path", s.PathForExampleBlog()).Msg("made example blog directory")
-
-	err = os.MkdirAll(s.PathForProfiles(), 0o777)
-	if err != nil {
-		return fmt.Errorf("failed to make server profile path: %v", err)
-	}
-	log.Info().Str("path", s.PathForProfiles()).Msg("made profile directory")
-
-	// create the default files
-	err = os.WriteFile(s.PathForMetadata(), []byte(FILE_METADATA_TEMPLATE), 0o777)
-	if err != nil {
-		return fmt.Errorf("failed to make Server metadata file: %v", err)
-	}
-	log.Info().Str("path", s.PathForMetadata()).Msg("made metadata directory")
-
-	return nil
+	return os.MkdirAll(s.PathForBlogs(), 0o750)
 }
 
 func (s *Server) Serve() error {
+	handler, site, err := s.routes()
+	if err != nil {
+		return err
+	}
+	s.Handler = handler
+	if site != nil {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go site.watch(ctx, localReloadInterval)
+	}
+	log.Info().Str("addr", s.Addr).Str("root_path", s.RootPath).Msg("starting server")
+	return s.ListenAndServe()
+}
+
+func (s *Server) Routes() (http.Handler, error) {
+	handler, _, err := s.routes()
+	return handler, err
+}
+
+func (s *Server) routes() (http.Handler, *localSite, error) {
 	// create new go-chi router with its routes
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID)
@@ -73,44 +76,53 @@ func (s *Server) Serve() error {
 	router.Use(middleware.StripSlashes)
 	router.Use(middleware.Timeout(60 * time.Second))
 
-	// public routes without auth
-	blogRouter := chi.NewRouter()
-	blogRouter.Get("/", s.ListBlogs())
-	blogRouter.Get("/{blog_id}", s.GetBlog())
-	blogRouter.Post("/{blog_id}", s.CreateBlog())
-	blogRouter.Delete("/{blog_id}", s.DeleteBlog())
-	blogRouter.Get("/{blog_id}/posts/{post_id}", s.GetBlogPost())
-	blogRouter.Post("/{blog_id}/posts", s.CreateBlogPost())
-	blogRouter.Delete("/{blog_id}/posts/{post_id}", s.DeleteBlogPost())
-
-	adminRouter := chi.NewRouter()
-	// adminRouter.Get("/blog/load", LoadBlog(s.config))
-
-	markdownRouter := chi.NewRouter()
-	markdownRouter.Post("/render", RenderHTML)
-
-	router.Mount("/admin", adminRouter)
-	router.Mount("/blogs", blogRouter)
-	router.Mount("/markdown", markdownRouter)
-
-	// always available public routes go here (none at the moment)
-	router.HandleFunc("/status", GetStatus())
-
-	s.Handler = router
-
-	var routes []string
-	for _, route := range router.Routes() {
-		routes = append(routes, route.Pattern)
+	router.Get("/blogs", s.listBlogs)
+	router.Get("/blogs/{blog_id}", s.getBlog)
+	router.Get("/blogs/{blog_id}/posts/{post_id}", s.getBlogPost)
+	router.Get("/blogs/{blog_id}/posts/{post_id}/metadata", s.getPostMetadata)
+	router.With(s.requirePublishToken).Group(func(writes chi.Router) {
+		writes.Post("/blogs/{blog_id}", s.createBlog)
+		writes.Delete("/blogs/{blog_id}", s.deleteBlog)
+		writes.Post("/blogs/{blog_id}/posts", s.createBlogPost)
+		writes.Delete("/blogs/{blog_id}/posts/{post_id}", s.deleteBlogPost)
+	})
+	router.Post("/markdown/render", RenderHTML)
+	router.Get(syntaxCSSURL, serveSyntaxCSS)
+	router.Head(syntaxCSSURL, serveSyntaxCSS)
+	router.Get("/status", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	if s.StoreOnly {
+		return router, nil, nil
 	}
+	site, err := newLocalSite(s.RootPath, s.Stylesheet)
+	if err != nil {
+		return nil, nil, fmt.Errorf("load local Markdown: %w", err)
+	}
+	router.NotFound(site.serveHTTP)
+	return router, site, nil
+}
 
-	// say that the server is listening
-	log.Debug().
-		Str("addr", s.Addr).
-		Str("root_path", s.RootPath).
-		Strs("routes", routes).
-		Msg("server started listening")
+func serveSyntaxCSS(w http.ResponseWriter, r *http.Request) {
+	writeCSS(w, r, syntaxCSS)
+}
 
-	return s.ListenAndServe()
+func (s *Server) requirePublishToken(next http.Handler) http.Handler {
+	expected := sha256.Sum256([]byte(s.publishToken))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.publishToken == "" {
+			http.Error(w, "publishing is disabled", http.StatusForbidden)
+			return
+		}
+		scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+		provided := sha256.Sum256([]byte(token))
+		if !strings.EqualFold(scheme, "Bearer") || subtle.ConstantTimeCompare(expected[:], provided[:]) != 1 {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="speedybp"`)
+			http.Error(w, "publish token required", http.StatusUnauthorized)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // ROUTES
@@ -138,20 +150,20 @@ func RenderHTML(w http.ResponseWriter, r *http.Request) {
 		err  error
 	)
 
-	body, err = io.ReadAll(r.Body)
+	body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, maxPublishBytes))
 	if err != nil {
-		http.Error(w, fmt.Sprintf("failed to read request body: %v", err), http.StatusInternalServerError)
+		badBody(w, err)
 		return
 	}
 
 	err = json.Unmarshal(body, &doc)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("failed to unmarshal request body: %v", err), http.StatusInternalServerError)
+		badBody(w, err)
 		return
 	}
 
 	var html = markdown.ToHTML(doc.Contents, true)
-	w.Write(html)
+	writeHTML(w, r, html)
 }
 
 func (s *Server) LoadBlogByID(id string) *blog.Blog {
@@ -218,11 +230,11 @@ func saveToJSONFile[T any](path string, data T) error {
 }
 
 func (s *Server) PathForBlogs() string {
-	return s.RootPath + RELPATH_BLOGS + "/"
+	return filepath.Join(s.RootPath, "blogs")
 }
 
 func (s *Server) PathForBlogWithID(id string) string {
-	return s.PathForBlogs() + id
+	return filepath.Join(s.PathForBlogs(), id)
 }
 
 func (s *Server) PathForBlogPostWithID(blogID string, postID string) string {

@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/adrg/frontmatter"
@@ -12,6 +13,13 @@ import (
 	"github.com/microcosm-cc/bluemonday"
 )
 
+var renderPolicy = func() *bluemonday.Policy {
+	p := bluemonday.UGCPolicy()
+	p.AllowAttrs("class").Matching(regexp.MustCompile(`^sbp-chroma$`)).OnElements("pre")
+	p.AllowAttrs("class").Matching(regexp.MustCompile(`^sbp-[a-zA-Z0-9]+$`)).OnElements("span")
+	return p
+}()
+
 func ToHTML(contents []byte, sanitize bool) []byte {
 	var (
 		// create markdown parser with extensions
@@ -19,7 +27,7 @@ func ToHTML(contents []byte, sanitize bool) []byte {
 
 		// create HTML renderer with extensions
 		htmlFlags = html.CommonFlags | html.HrefTargetBlank
-		opts      = html.RendererOptions{Flags: htmlFlags}
+		opts      = html.RendererOptions{Flags: htmlFlags, RenderNodeHook: highlightCodeBlock}
 		renderer  = html.NewRenderer(opts)
 
 		p   = parser.NewWithExtensions(extensions)
@@ -28,7 +36,7 @@ func ToHTML(contents []byte, sanitize bool) []byte {
 
 	output := markdown.Render(doc, renderer)
 	if sanitize {
-		return bluemonday.UGCPolicy().SanitizeBytes(output)
+		return renderPolicy.SanitizeBytes(output)
 	}
 	return output
 }

@@ -1,97 +1,179 @@
 # Speedy Blog Pages (speedybp)
 
-The `speedybp` service aims to expedite and streamline the process of making a blog by simplifying the conversion of markdown to ready-to-use HTML. This service works great if you don't want to use filesystem routing for your blog and if you're already knee-deep into the micro-service architecture with OCI containers.
+SpeedyBP serves a local folder of Markdown files as web pages. Go renders and
+sanitizes the Markdown, so the browser needs no JavaScript Markdown
+library. The response is an HTML fragment you can open directly or use in your
+own layout.
 
-There are already plenty of plugins that do "markdown-to-HTML" part in JavaScript (like remark), but personally, I found them a bit difficult and tedious to set up. So... I decided why not make an easy-to-use simple service in Go that does everything I need it to do, including...
+## Serve a local blog
 
-## Features
+Build with Go 1.23.4 or newer, then point SpeedyBP at your blog folder:
 
-- Upload a single complete Markdown file as input
-- Split the frontmatter from the blog post contents
-- Generate a TOC using the content headers with links
-- Aggregate blog posts metadata to build a blog index page
-- Host content as a micro-service without the need for JavaScript
-
-## Building the Executable
-
-This is done like any typical Go project, so there are no surprises here:
-
-```bash
-git clone https://git.towk2.me/towk/speedybp
-cd speedybp
-go mod tidy && go build
+```sh
+go build -o speedybp .
+mkdir -p my-blog/posts
+printf '# My blog\n\n[Hello](/posts/hello)\n' > my-blog/index.md
+printf '# Hello\n\nThis was **rendered in Go**.\n' > my-blog/posts/hello.md
+./speedybp serve ./my-blog
 ```
 
-The Docker container copies the binary into the container, so make sure you do the step above before building the container.
+Open [localhost:5555](http://localhost:5555/) or go straight to
+[/posts/hello](http://localhost:5555/posts/hello). If you're already in the
+blog folder and the executable is on your `PATH`, just run `speedybp serve`.
+There is no initialization, upload, or token required for local pages.
 
-```bash
-cd speedybp
-docker build -t speedybp:testing .
+| File (relative to the blog folder) | URL |
+| --- | --- |
+| `index.md` | `/` |
+| `about.md` | `/about` |
+| `posts/hello.md` | `/posts/hello` |
+| `posts/index.md` | `/posts/` |
+| `posts/2026/updates.md` | `/posts/2026/updates` |
+
+Link to the browser URL, not the Markdown filename. Frontmatter is optional
+and omitted from the HTML; the file path controls the URL even if the
+frontmatter has an `id`. SpeedyBP checks for added, edited, moved, or deleted
+files once a second and automatically updates the served pages. Refresh your
+browser to see the changes; there's no server restart or browser-side script.
+If a change can't be loaded, the server logs the error and keeps serving the
+last valid version until the problem is fixed.
+
+Use a folder containing only content you intend to publish: all visible
+Markdown files under it with a `.md` extension are eligible. Hidden files and
+folders, symlinks inside the folder, and non-Markdown files are not served.
+Local assets other than the opt-in theme stylesheet need separate hosting.
+`/blogs`, `/markdown`, `/status`, and `/_speedybp` are reserved. Markdown files
+larger than 1 MiB or two files mapping to the same URL cause startup to fail
+with an error.
+
+### Try a custom theme
+
+The [Hello World example](examples/hello_world) includes a custom stylesheet:
+
+```sh
+./speedybp serve ./examples/hello_world --theme
 ```
 
-## Usage
+Open [localhost:5555](http://localhost:5555/) to try it. For your own blog, put
+a regular `.css` file in the blog folder and pass its path relative to the blog
+root. For example, if your stylesheet is `my-blog/themes/forest.css`:
 
-The service is started as a server and listen for requests:
-
-```bash
-speedybp serve --config config.yaml
+```sh
+./speedybp serve ./my-blog --theme=themes/forest.css
 ```
 
-### Uploading a Blog or Post
+Use `--theme` by itself for `theme.css`, or `--theme=PATH` to pick another
+file. External URLs, absolute paths, paths outside the blog root, and symlinks
+are not supported.
 
-Upload a single markdown file or an entire blog either with the `speedybp` CLI or with `curl`.
+SpeedyBP wraps local posts in a complete HTML page and serves only that
+stylesheet at `/_speedybp/theme.css`; it does not expose the blog folder as a
+static directory. CSS changes hot-reload just like Markdown changes. Without
+`--theme`, local posts are still served as HTML fragments.
 
-For a blog, first we initialize a directory telling the service that this directory contains a blog. We can specify an `--id` or let the service generate one for us. Keep in mind that ID must not conflict with existing blogs.
+### Syntax highlighting
 
-```bash
-speedybp blog init path/to/blog/directory
-speedybp blog --id my-new-blog path/to/blog/directory
-# ...or...
-cd path/to/blog/directory
-speedybp blog init
+Label a fenced code block with a supported language, such as `go` or `bash`,
+and SpeedyBP adds syntax markup during server-side rendering. Unlabeled or
+unknown languages render as plain code. Themed pages load the built-in
+highlighting stylesheet automatically, with no JavaScript. If you embed
+rendered HTML fragments, include `/_speedybp/syntax.css` from the service in
+your page to display the colors. Posts previously uploaded through the API
+need to be republished to get the new syntax markup.
+
+## Optional: publish through the CLI or API
+
+You can also upload posts instead of keeping Markdown in the served folder. To
+run with just the published store and no local Markdown discovery:
+
+```sh
+export SPEEDYBP_PUBLISH_TOKEN="$(openssl rand -hex 32)"
+./speedybp serve ./data --store-only
 ```
 
-Next, upload the contents of the blog to the `speedybp` service. This will invoke a recursive search for `*.md` in all of the sub-directories of the specified path.
+The default listener is `localhost:5555`. To publish from a second terminal,
+export the **same** `SPEEDYBP_PUBLISH_TOKEN` there. With no token configured on
+the server, publishing and deletion are disabled; existing posts remain
+publicly readable. Use HTTPS through a reverse proxy if publishing over a
+network, and restrict access to the publish routes if the service is public.
 
-```bash
-speedy blog upload path/to/blog/directory
-# ...or...
-cd path/to/blog/directory
-speedybp blog upload
+### Publish a post
+
+Create a blog once:
+
+```sh
+./speedybp blog new --id my-blog --name "My Blog"
 ```
 
-To add a single post to our new blog later, we can use the `post` subcommand.
+Save this as `hello.md`:
 
-```bash
-speedybp blog --id my-new-blog post path/to/post/markdown.md
-#...or...
-cd path/to/blog/directory
-speedybp blog post new path/to/post/markdown.md
+```markdown
+---
+id: hello
+title: Hello, world
+description: My first post
+authors: [Ada]
+tags: [go, markdown]
+created_at: "2025-01-01"
+---
+
+# Hello, world
+
+This post was rendered **on the server**.
 ```
 
-This will upload the post and use the frontmatter metadata to set the `title`, `description`, `timestamp`, `authors`, and more in the service. See the ["What is a blog post?"](#what-is-a-blog-post) section for more information.
-
-> [!NOTE]
-> If you're currently working in the blog post directory that you initialized before, there is no need to specify the ID.
-
-## Configuration
-
-## What is a Blog Post?
-
-A blog post is composed several parts that is parsed from the post's frontmatter:
-
-```go
-type post struct {
-	Id          string    `json:"id"`
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	Tags        []string  `json:"tags"`
-	Authors     []string  `json:"authors"`
-	Footer      []string  `json:"footer"`
-	CreatedAt   time.Time `json:"created_at"`
-	LastUpdated time.Time `json:"last_updated"`
-	Contents    []byte    `json:"contents"`
-}
+```sh
+./speedybp blog upload --id my-blog --files hello.md
+curl http://localhost:5555/blogs/my-blog/posts/hello
+curl http://localhost:5555/blogs/my-blog/posts/hello/metadata
 ```
 
-Each blog post MUST be associated with an existing blog.
+`blog upload` prints each published URL. Use `--directories ./posts` to search
+recursively for `.md` files, or pass multiple files with `--files`. A batch
+publishes one file at a time and stops at the first error; earlier uploads stay
+published. Pass `--host https://blog.example.com` to target a remote service.
+`blog list` and `blog get --id my-blog` return JSON.
+
+The required frontmatter fields are `id` and `title`, both strings. Blog and
+post IDs are case-sensitive and must be 1–64 characters: ASCII letters, digits,
+hyphens, or underscores, starting with a letter or digit. Optional fields are
+`description` (string), `authors`, `tags`, and `footer` (lists of strings), and
+`created_at` and `last_updated` (date strings). Omitted dates default to the
+time of upload. The Markdown body must not be empty. Republishing the same
+post ID replaces its HTML and metadata at the same URL.
+
+Rendered HTML and metadata are stored beneath the data directory passed to
+`serve`. Use the same directory after restarting and back it up to preserve
+your published posts. Keep the original Markdown separately.
+
+## HTTP API
+
+| Method and path | Result |
+| --- | --- |
+| `GET /status` | Health check |
+| `GET /blogs` | List blogs as JSON |
+| `GET /blogs/{blog_id}` | Blog metadata as JSON |
+| `POST /blogs/{blog_id}` | Create a blog; optional JSON `name` and `description` |
+| `POST /blogs/{blog_id}/posts` | Publish or replace a post; send the Markdown file as `text/markdown` |
+| `GET /blogs/{blog_id}/posts/{post_id}` | Stored HTML fragment |
+| `GET /blogs/{blog_id}/posts/{post_id}/metadata` | Post frontmatter fields as JSON |
+| `DELETE /blogs/{blog_id}/posts/{post_id}` | Delete a post |
+| `DELETE /blogs/{blog_id}` | Delete a blog and its posts |
+
+Writes require `Authorization: Bearer <token>`. Uploads are limited to 1 MiB.
+Publish responses include the post path in `Location` and return `201 Created`
+for a new post or `200 OK` for an update. A separate `POST /markdown/render`
+endpoint accepts JSON with base64-encoded Markdown in `contents` for rendering
+without publishing.
+
+Write an `index.md` for a local landing page or post list. Automatic index
+generation and a generated table of contents are not implemented yet.
+
+## Tests
+
+```sh
+go test ./...
+```
+
+The Go integration tests exercise local file routing, hot reload, publishing,
+restart persistence, read-only mode, and rejection of invalid uploads.

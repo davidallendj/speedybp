@@ -1,66 +1,50 @@
 package markdown
 
 import (
-	"fmt"
+	"bytes"
 	"io"
-
-	"github.com/gomarkdown/markdown/ast"
+	"strings"
 
 	"github.com/alecthomas/chroma"
 	"github.com/alecthomas/chroma/formatters/html"
 	"github.com/alecthomas/chroma/lexers"
 	"github.com/alecthomas/chroma/styles"
+	"github.com/gomarkdown/markdown/ast"
 )
 
 var (
-	htmlFormatter  *html.Formatter
-	highlightStyle *chroma.Style
+	codeFormatter = html.New(html.WithClasses(true), html.ClassPrefix("sbp-"))
+	codeStyle     = styles.Get("monokai")
 )
 
-func init() {
-	htmlFormatter = html.New(html.WithClasses(true), html.TabWidth(2))
-	if htmlFormatter == nil {
-		panic("couldn't create html formatter")
-	}
-	styleName := "monokailight"
-	highlightStyle = styles.Get(styleName)
-	if highlightStyle == nil {
-		panic(fmt.Sprintf("didn't find style '%s'", styleName))
-	}
+// WriteSyntaxCSS writes the styles for the classes emitted by highlightCodeBlock.
+func WriteSyntaxCSS(w io.Writer) error {
+	return codeFormatter.WriteCSS(w, codeStyle)
 }
 
-// based on https://github.com/alecthomas/chroma/blob/master/quick/quick.go
-func htmlHighlight(w io.Writer, source, lang, defaultLang string) error {
-	if lang == "" {
-		lang = defaultLang
+func highlightCodeBlock(w io.Writer, node ast.Node, entering bool) (ast.WalkStatus, bool) {
+	block, ok := node.(*ast.CodeBlock)
+	if !ok || !entering || !block.IsFenced {
+		return ast.GoToNext, false
 	}
-	l := lexers.Get(lang)
-	if l == nil {
-		l = lexers.Analyse(source)
+	info := strings.Fields(string(block.Info))
+	if len(info) == 0 {
+		return ast.GoToNext, false
 	}
-	if l == nil {
-		l = lexers.Fallback
+	lexer := lexers.Get(info[0])
+	if lexer == nil {
+		return ast.GoToNext, false
 	}
-	l = chroma.Coalesce(l)
-
-	it, err := l.Tokenise(nil, source)
+	tokens, err := chroma.Coalesce(lexer).Tokenise(nil, string(block.Literal))
 	if err != nil {
-		return err
+		return ast.GoToNext, false
 	}
-	return htmlFormatter.Format(w, highlightStyle, it)
-}
-
-// an actual rendering of Paragraph is more complicated
-func renderCode(w io.Writer, codeBlock *ast.CodeBlock, entering bool) {
-	defaultLang := ""
-	lang := string(codeBlock.Info)
-	htmlHighlight(w, string(codeBlock.Literal), lang, defaultLang)
-}
-
-func myRenderHook(w io.Writer, node ast.Node, entering bool) (ast.WalkStatus, bool) {
-	if code, ok := node.(*ast.CodeBlock); ok {
-		renderCode(w, code, entering)
-		return ast.GoToNext, true
+	var result bytes.Buffer
+	if err := codeFormatter.Format(&result, codeStyle, tokens); err != nil {
+		return ast.GoToNext, false
 	}
-	return ast.GoToNext, false
+	io.WriteString(w, "\n")
+	result.WriteTo(w)
+	io.WriteString(w, "\n")
+	return ast.GoToNext, true
 }

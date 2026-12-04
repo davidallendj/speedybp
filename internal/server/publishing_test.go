@@ -20,7 +20,7 @@ func TestPublishingSurvivesRestart(t *testing.T) {
 	start := func() *httptest.Server {
 		s := server.New("")
 		s.RootPath = root
-		httpServer := httptest.NewServer(s.Routes())
+		httpServer := httptest.NewServer(routesForTest(t, s))
 		t.Cleanup(httpServer.Close)
 		return httpServer
 	}
@@ -105,7 +105,7 @@ func TestPublishingRejectsInvalidRequests(t *testing.T) {
 	t.Setenv("SPEEDYBP_PUBLISH_TOKEN", "test-token")
 	s := server.New("")
 	s.RootPath = t.TempDir()
-	routes := s.Routes()
+	routes := routesForTest(t, s)
 	request := func(handler http.Handler, method, url, token, contentType, body string, status int) *httptest.ResponseRecorder {
 		t.Helper()
 		req := httptest.NewRequest(method, url, strings.NewReader(body))
@@ -144,6 +144,16 @@ func TestPublishingRejectsInvalidRequests(t *testing.T) {
 	t.Setenv("SPEEDYBP_PUBLISH_TOKEN", "")
 	readOnly := server.New("")
 	readOnly.RootPath = s.RootPath
-	request(readOnly.Routes(), "DELETE", blogURL, "test-token", "", "", 403)
-	request(readOnly.Routes(), "GET", blogURL, "", "", "", 200)
+	readOnlyRoutes := routesForTest(t, readOnly)
+	request(readOnlyRoutes, "DELETE", blogURL, "test-token", "", "", 403)
+	request(readOnlyRoutes, "GET", blogURL, "", "", "", 200)
+}
+
+func routesForTest(t *testing.T, s *server.Server) http.Handler {
+	t.Helper()
+	routes, err := s.Routes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return routes
 }

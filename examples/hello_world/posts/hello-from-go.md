@@ -13,6 +13,9 @@ The frontmatter at the top of the file is not shown in the rendered page.
 
 ## A tiny Go program
 
+The fence below is labeled `go`, so SpeedyBP highlights it on the server.
+Run the example with `--theme` to see the colors.
+
 ```go
 package main
 
@@ -21,6 +24,12 @@ import "fmt"
 func main() {
     fmt.Println("Hello from SpeedyBP!")
 }
+```
+
+An unlabeled fence still renders as plain code:
+
+```
+Hello from SpeedyBP!
 ```
 
 ## Try hot reload

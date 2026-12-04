@@ -8,9 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"git.towk2.me/towk/speedybp/internal/markdown"
 	"git.towk2.me/towk/speedybp/internal/util/pathx"
-	"github.com/araddon/dateparse"
 	"github.com/goccy/go-json"
 )
 
@@ -32,73 +30,26 @@ func NewBlog(id string, rootPath string) Blog {
 // be used after adding posts to the object. Otherwise, use the Save() function
 // to save the Blog object at the specified path.
 func (b *Blog) Init() error {
-
-	// helper function to create files for initialization in an empty directory
-	var make = func() error {
-		var manifestPath = b.getManifestPath()
-		file, err := os.Create(manifestPath)
-		if err != nil {
-			return fmt.Errorf("failed to create manifest file @%s", manifestPath)
-		}
-
-		// make slice of post IDs to store in blog manifest
-		content, err := json.Marshal(b)
-		if err != nil {
-			return fmt.Errorf("failed to marshal manifest contents @%s", manifestPath)
-		}
-
-		// write the blog contents to manifest
-		_, err = file.Write(content)
-		if err != nil {
-			return fmt.Errorf("failed to write manifest contents @%s", manifestPath)
-		}
-		return nil
+	if err := ValidateID(b.ID); err != nil {
+		return err
 	}
-
-	// check if a file or directory already exists
-	if fi, exists := pathx.Exists(b.RootPath); exists {
-		// determine if a file or directory
-		if fi.IsDir() {
-			// directory MUST be empty or else return error
-			empty, err := pathx.IsDirEmpty(b.RootPath)
-			if err != nil {
-				return fmt.Errorf("failed to determine if root path is empty: %v", err)
-			}
-
-			// directory is empty, so create manifest files
-			if empty {
-				err = make()
-				if err != nil {
-					return fmt.Errorf("failed to make default files: %v", err)
-				}
-			} else {
-				return ErrRootPathDirNotEmpty
-			}
-
-		} else {
-			// root path MUST NOT be a file
-			return ErrRootPathFileExists
-		}
-
-	} else {
-		// does not exist so create directory and contents
-		err := os.MkdirAll(b.RootPath, os.ModeDir)
-		if err != nil {
-			return fmt.Errorf("failed to create metadata directory: %v", err)
-		}
-		err = make()
-		if err != nil {
-			return fmt.Errorf("failed to make default files: %v", err)
-		}
+	if b.IsInitialized() {
+		return ErrExists
 	}
-	return nil
+	if err := os.MkdirAll(b.PathForMetadata(), 0o750); err != nil {
+		return err
+	}
+	return writeJSON(b.getManifestPath(), b)
 }
 
 // LoadPost loads a single post and returns a *Post object relative to
 // basePath + blog.RootPath+id
 func (b *Blog) LoadPost(id string) (*Post, error) {
+	if err := ValidateID(id); err != nil {
+		return nil, err
+	}
 	var (
-		path     = fmt.Sprintf("%s/%s", b.RootPath, id)
+		path     = b.PathForPostWithID(id)
 		post     *Post
 		contents []byte
 		err      error
@@ -106,20 +57,21 @@ func (b *Blog) LoadPost(id string) (*Post, error) {
 	// TODO: load the post contents
 	contents, err = os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read file '%s': %v", path, err)
+		return nil, fmt.Errorf("read post: %w", err)
 	}
 
-	// parse out the frontmatter from contents
 	err = json.Unmarshal(contents, &post)
 	if err != nil {
 		return nil, fmt.Errorf("failed to unmarshal post contents: %v", err)
 	}
 
+	if post == nil || post.ID != id {
+		return nil, fmt.Errorf("invalid stored post")
+	}
 	return post, nil
 }
 
-// LoadPosts walks the set root directory and stores post data for *.md and
-// *.mdx files found
+// LoadPosts walks the root directory and loads Markdown posts into memory.
 func (b *Blog) LoadPosts() {
 	err := filepath.WalkDir(b.RootPath, func(path string, d fs.DirEntry, err error) error {
 		// handle errors before proceeding
@@ -128,7 +80,7 @@ func (b *Blog) LoadPosts() {
 		}
 
 		// ignore directories and continue
-		if !d.IsDir() {
+		if d.IsDir() || filepath.Ext(path) != ".md" {
 			return nil
 		}
 
@@ -139,8 +91,8 @@ func (b *Blog) LoadPosts() {
 		}
 
 		// parse out the frontmatter from contents
-		b.AddPostWithContents(filepath.Base(path), contents)
-		return nil
+		_, err = b.AddPostWithContents("", contents)
+		return err
 	})
 
 	if err != nil {
@@ -163,28 +115,14 @@ func (b *Blog) AddPost(post *Post) error {
 // NOT  write the post to disk. For persistence, use SavePost() to write an
 // individual post or Save() to write the entire blog to disk.
 func (b *Blog) AddPostWithContents(id string, contents []byte) (*Post, error) {
-	var (
-		p      = NewPost(id, nil)
-		header frontmatter
-		err    error
-	)
-	header, contents, err = markdown.ParseHeader(contents)
+	p, err := RenderPost(contents)
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse blog post header")
+		return nil, err
 	}
-	// TODO: check errors for dateparse.ParseAny below
-	p.ID = id
-	p.Title = header["title"].(string)
-	p.Description = header["description"].(string)
-	p.Tags = append(p.Tags, header["tags"].([]string)...)
-	p.Authors = append(p.Authors, header["authors"].([]string)...)
-	p.CreatedAt, err = dateparse.ParseAny(header["created_at"].(string))
-	p.LastUpdated, err = dateparse.ParseAny(header["last_updated"].(string))
-	p.Footer = append(p.Footer, header["footer"].([]string)...)
-
-	p.Contents = contents
-	b.posts[p.ID] = p
-	return &p, nil
+	if id != "" && id != p.ID {
+		return nil, fmt.Errorf("post ID does not match frontmatter")
+	}
+	return p, b.AddPost(p)
 }
 
 func (b *Blog) AddPosts(posts ...Post) {
@@ -198,8 +136,20 @@ func (b *Blog) AddPosts(posts ...Post) {
 // into memory, use AddPost() to add a completely new post, b.LoadPost() to read
 // the contents of a single post from disk, or b.Load() to load all of the
 // contents of a blog.
-func (b *Blog) SavePost(post *Post) {
-
+func (b *Blog) SavePost(post *Post) error {
+	if post == nil {
+		return fmt.Errorf("post is required")
+	}
+	if err := ValidateID(post.ID); err != nil {
+		return err
+	}
+	if !b.IsInitialized() {
+		return ErrNotInitialized
+	}
+	if err := os.MkdirAll(b.PathForPosts(), 0o750); err != nil {
+		return err
+	}
+	return writeJSON(b.PathForPostWithID(post.ID), post)
 }
 
 func (b *Blog) GetPostByID(id string) (*Post, error) {
@@ -219,8 +169,11 @@ func (b *Blog) SearchPost() ([]Post, error) {
 // Load() loads the properties for a blog as well as the metadata needed to load
 // blog posts but not the contents of the blog posts themselves.
 func Load(path string) (*Blog, error) {
-
-	return &Blog{}, nil
+	b := NewBlog("", path)
+	if err := b.LoadAtRootPath(); err != nil {
+		return nil, err
+	}
+	return &b, nil
 }
 
 func (b *Blog) Load(path string) error {
@@ -231,19 +184,24 @@ func (b *Blog) Load(path string) error {
 	)
 	contents, err = os.ReadFile(path)
 	if err != nil {
-		return fmt.Errorf("failed to load blog contents: %v", err)
+		return fmt.Errorf("failed to load blog contents: %w", err)
 	}
 
 	err = json.Unmarshal(contents, &blog)
 	if err != nil {
 		return fmt.Errorf("failed to unmarshal blog contents: %v", err)
 	}
-
+	if blog == nil || ValidateID(blog.ID) != nil {
+		return fmt.Errorf("invalid blog manifest")
+	}
+	blog.RootPath = b.RootPath
+	blog.posts = make(map[string]Post)
+	*b = *blog
 	return nil
 }
 
 func (b *Blog) LoadAtRootPath() error {
-	return b.Load(b.RootPath)
+	return b.Load(b.getManifestPath())
 }
 
 // Save the blog object relative to the root path if initialized. This does NOT save
@@ -253,23 +211,29 @@ func (b *Blog) Save(path string) error {
 		return ErrNotInitialized
 	}
 
-	contents, err := json.Marshal(b)
-	if err != nil {
-		return fmt.Errorf("failed to marshal blog: %v", err)
-	}
-
-	// write the contents of the blog to a file
-	err = os.WriteFile(path, contents, 0o644)
-	if err != nil {
-		return fmt.Errorf("failed to write blog to '%s': %v", path, err)
-	}
-
-	return nil
+	return writeJSON(path, b)
 }
 
 // Save the blog collection at the root path if initialized.
 func (b *Blog) SaveAtRootPath() error {
-	return b.Save(b.RootPath)
+	return b.Save(b.getManifestPath())
+}
+
+// writeJSON replaces an entry atomically so readers never see a partial write.
+func writeJSON(path string, value any) error {
+	file, err := os.CreateTemp(filepath.Dir(path), ".speedybp-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	if err := json.NewEncoder(file).Encode(value); err != nil {
+		file.Close()
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), path)
 }
 
 // IsInitialized checks that the default directory and metadata
@@ -307,13 +271,13 @@ func (b *Blog) PathForMetadata() string {
 }
 
 func (b *Blog) getManifestPath() string {
-	return b.PathForMetadata() + RELPATH_MANIFEST
+	return filepath.Join(b.RootPath, RELPATH_MANIFEST)
 }
 
 func (b *Blog) PathForPosts() string {
-	return b.RootPath + "/posts/"
+	return filepath.Join(b.RootPath, "posts")
 }
 
 func (b *Blog) PathForPostWithID(id string) string {
-	return b.PathForPosts() + id
+	return filepath.Join(b.PathForPosts(), id+".json")
 }

@@ -6,20 +6,13 @@ import (
 )
 
 var initCmd = &cobra.Command{
-	Use:   "init",
-	Short: "Initialize server defaults at path",
-	Example: `
-  // initialize server at path
-  speedybp serve init path/to/server/root
-`,
-	Run: func(cmd *cobra.Command, args []string) {
-		var (
-			host, _ = cmd.Flags().GetString("host")
-			service = server.New(host)
-		)
-
+	Use:   "init root_path",
+	Short: "Initialize the server data directory",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		service := server.New("")
 		service.RootPath = args[0]
-		service.Init()
+		return service.Init()
 	},
 }
 

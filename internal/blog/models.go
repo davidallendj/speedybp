@@ -17,7 +17,7 @@ type (
 		Version     string          `json:"version"`
 		CreatedAt   time.Time       `json:"created_at"`
 		LastUpdated time.Time       `json:"last_updated"`
-		RootPath    string          `json:"root_path"`
+		RootPath    string          `json:"-"`
 		Metadata    Metadata        `json:"metadata"`
 		Data        KVData          `json:"data"`
 		Owner       string          `json:"owner"`
@@ -31,7 +31,8 @@ type (
 		Tags        []string  `json:"tags"`
 		Authors     []string  `json:"authors"`
 		Footer      []string  `json:"footer"`
-		Contents    []byte    `json:"contents"`
+		Contents    []byte    `json:"contents,omitempty"`
+		HTML        string    `json:"html,omitempty"`
 		CreatedAt   time.Time `json:"created_at"`
 		LastUpdated time.Time `json:"last_updated"`
 	}

@@ -5,7 +5,6 @@ import (
 	"os"
 
 	logger "git.towk2.me/towk/speedybp/internal/log"
-	"git.towk2.me/towk/speedybp/internal/server"
 	"github.com/OpenCHAMI/configurator/pkg/util"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
@@ -84,15 +83,6 @@ func InitializeConfig() {
 				Str("path", configPath).
 				Msg("config file not found")
 			os.Exit(1)
-		}
-	} else {
-		// set to the default value and create a new one
-		configPath = "./config.yaml"
-		if err := os.WriteFile(configPath, []byte(server.FILE_DEFAULT_CONFIG), 0o644); err != nil {
-			log.Error().
-				Err(err).
-				Str("path", configPath).
-				Msg("failed to write config file")
 		}
 	}
 

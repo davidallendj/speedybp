@@ -86,16 +86,16 @@ func TestLocalInvalidReloadKeepsSnapshot(t *testing.T) {
 	if err := os.WriteFile(file, []byte("# Original"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	site, err := newLocalSite(root)
+	site, err := newLocalSite(root, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	before := site.current.Load()
-	unchanged, changed, err := loadLocalPages(root, *before)
+	unchanged, changed, err := site.load(*before)
 	if err != nil || changed {
 		t.Fatalf("unchanged scan: changed=%v, err=%v", changed, err)
 	}
-	if &unchanged["/hello"].html[0] != &(*before)["/hello"].html[0] {
+	if &unchanged.pages["/hello"].html[0] != &before.pages["/hello"].html[0] {
 		t.Fatal("unchanged page was rendered again")
 	}
 

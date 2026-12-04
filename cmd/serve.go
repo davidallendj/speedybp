@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 
@@ -11,16 +12,18 @@ import (
 )
 
 var serveCmd = &cobra.Command{
-	Use:   "serve [root_path]",
-	Short: "Start listening for clients",
-	Args:  cobra.MaximumNArgs(1),
-	Example: `
-  // start the server by specifying host and config path using the current directory
-  speedybp serve --host https://blog.example.com -c config.yaml
-
-  // use default host and initialize server at specified path
-  speedybp serve -c config.yaml --init
-`,
+	Use:     "serve [root_path]",
+	Short:   "Serve Markdown from a local blog folder",
+	Args:    cobra.MaximumNArgs(1),
+	Example: "speedybp serve ./my-blog --theme=themes/forest.css",
+	PreRunE: func(cmd *cobra.Command, args []string) error {
+		if cmd.Flags().Changed("theme") {
+			if path, _ := cmd.Flags().GetString("theme"); path == "" {
+				return fmt.Errorf("use --theme for theme.css or --theme=path/to/theme.css")
+			}
+		}
+		return nil
+	},
 	Run: func(cmd *cobra.Command, args []string) {
 		// start the server and listen for client requests
 		var (
@@ -33,6 +36,14 @@ var serveCmd = &cobra.Command{
 		// set the server's root path is argument is provided
 		if len(args) > 0 {
 			service.RootPath = args[0]
+		}
+		service.StoreOnly, _ = cmd.Flags().GetBool("store-only")
+		service.Stylesheet, _ = cmd.Flags().GetString("theme")
+		if init, _ := cmd.Flags().GetBool("init"); init {
+			if err := service.Init(); err != nil {
+				log.Error().Err(err).Msg("failed to initialize data directory")
+				os.Exit(1)
+			}
 		}
 
 		// start the server
@@ -51,7 +62,10 @@ var serveCmd = &cobra.Command{
 func init() {
 	serveCmd.Flags().String("host", "localhost:5555", "set the listening host[:port]")
 	serveCmd.Flags().Bool("init", false, "initialize the server at path")
-	serveCmd.Flags().Bool("no-disk", false, "store server files in memory instead of disk")
+	serveCmd.Flags().Bool("store-only", false, "serve only API-published posts; do not load local Markdown")
+	serveCmd.Flags().String("theme", "", "use theme.css, or set --theme=path/to/theme.css relative to the blog root")
+	serveCmd.Flags().Lookup("theme").NoOptDefVal = "theme.css"
+	serveCmd.MarkFlagsMutuallyExclusive("theme", "store-only")
 
 	rootCmd.AddCommand(serveCmd)
 }

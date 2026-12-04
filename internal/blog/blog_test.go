@@ -1,97 +1,59 @@
 package blog
 
 import (
-	"net/http"
-	"net/http/httptest"
+	"errors"
+	"path/filepath"
+	"strings"
 	"testing"
-
-	"github.com/OpenCHAMI/configurator/pkg/util"
-	"github.com/go-playground/assert/v2"
-	"github.com/stretchr/testify/assert"
 )
 
-func TestBlog_BasicFunctions(t *testing.T) {
-	var (
-		id       = "test"
-		rootPath = "test"
-		testBlog = NewBlog(id, rootPath)
-		exists   bool
-		err      error
-	)
-
-	// test initializing a new blog
-	err = testBlog.Init()
+func TestBlogPersistence(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "test")
+	b := NewBlog("test", root)
+	b.Name = "Test blog"
+	if err := b.Init(); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Init(); !errors.Is(err, ErrExists) {
+		t.Fatalf("second init: %v", err)
+	}
+	if err := b.SavePost(&Post{ID: "intro", HTML: "<p>Hello</p>"}); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	// test saving the contents of the blog to a specified file
-	err = testBlog.Save("metadata.json")
+	if loaded.ID != b.ID || loaded.Name != b.Name || loaded.RootPath != root {
+		t.Fatalf("loaded blog = %+v", loaded)
+	}
+	post, err := loaded.LoadPost("intro")
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	exists, err = util.PathExists(testBlog.RootPath + "/metadata.json")
-	if err != nil {
-		t.Fatal(err)
+	if post.HTML != "<p>Hello</p>" {
+		t.Fatalf("HTML = %q", post.HTML)
 	}
-
-	// test whether the path already exist
-	assert.Equal(t, exists, false)
-
-	// test saving the contents of the blog to the root path
-	err = testBlog.SaveAtRootPath()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// test loading the contents of the blog back into memory
-	err = testBlog.Load("metadata.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// test loading the contents of the blog at the root path
-	err = testBlog.LoadAtRootPath()
-	if err != nil {
-		t.Fatal(err)
-	}
-
 }
 
-func TestBlog_RemoteService(t testing.T) {
-	testHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-
-		w.WriteHeader(http.StatusOK)
-	})
-
-	testCases := []struct {
-		name           string
-		token          string
-		expectedStatus int
-		validate       func(*testing.T, *httptest.ResponseRecorder)
-	}{}
-
-	for _, tt := range testCases {
-		t.Run(tt.name, func(t *testing.T) {
-			// Create test request
-			req := httptest.NewRequest("GET", "/test", nil)
-			if tt.token != "" {
-				req.Header.Set("Authorization", tt.token)
+func TestRenderPostValidation(t *testing.T) {
+	cases := []struct {
+		name, document, wantError string
+	}{
+		{"missing frontmatter", "# Heading", "frontmatter id"},
+		{"invalid YAML", "---\nid: [\n---\n# Heading", "failed to parse"},
+		{"invalid ID", "---\nid: '../intro'\ntitle: Intro\n---\n# Heading", "frontmatter id"},
+		{"invalid title", "---\nid: intro\ntitle: 1\n---\n# Heading", "title"},
+		{"invalid tags", "---\nid: intro\ntitle: Intro\ntags: [1]\n---\n# Heading", "tags"},
+		{"invalid date", "---\nid: intro\ntitle: Intro\ncreated_at: never\n---\n# Heading", "created_at"},
+		{"empty body", "---\nid: intro\ntitle: Intro\n---\n  ", "body"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := RenderPost([]byte(tc.document))
+			if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+				t.Fatalf("error = %v; want %q", err, tc.wantError)
 			}
-
-			// Create response recorder
-			w := httptest.NewRecorder()
-
-			// Call middleware with required scopes
-			testHandler.ServeHTTP(w, req)
-
-			// Log response for debugging
-			t.Logf("Response Code: %d", w.Code)
-			t.Logf("Response Body: %s", w.Body.String())
-
-			// Validate response
-			tt.validate(t, w)
 		})
 	}
 }

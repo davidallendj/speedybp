@@ -18,7 +18,7 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-const maxLocalMarkdownBytes = 1 << 20 // 1 MiB per source file
+const maxLocalFileBytes = 1 << 20 // 1 MiB per source file
 const localReloadInterval = time.Second
 
 type localPage struct {
@@ -30,25 +30,38 @@ type localPage struct {
 
 type localPages map[string]localPage
 
+type localSnapshot struct {
+	pages localPages
+	theme localTheme
+}
+
 // localSite serves an immutable snapshot while a single background worker builds
 // the next one. Request paths are never used to open files on disk.
 type localSite struct {
-	root    string
-	current atomic.Pointer[localPages]
+	root       string
+	stylesheet string
+	current    atomic.Pointer[localSnapshot]
 }
 
-func newLocalSite(root string) (*localSite, error) {
+func newLocalSite(root, stylesheet string) (*localSite, error) {
 	root, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		return nil, err
 	}
-	pages, _, err := loadLocalPages(root, nil)
+	if stylesheet != "" {
+		var err error
+		stylesheet, err = cleanStylesheetPath(stylesheet)
+		if err != nil {
+			return nil, err
+		}
+	}
+	site := &localSite{root: root, stylesheet: stylesheet}
+	snapshot, _, err := site.load(localSnapshot{})
 	if err != nil {
 		return nil, err
 	}
-	site := &localSite{root: root}
-	site.current.Store(&pages)
-	log.Info().Int("pages", len(pages)).Msg("loaded local Markdown pages")
+	site.current.Store(&snapshot)
+	log.Info().Int("pages", len(snapshot.pages)).Msg("loaded local Markdown pages")
 	return site, nil
 }
 
@@ -63,7 +76,7 @@ func (site *localSite) watch(ctx context.Context, interval time.Duration) {
 		case <-ticker.C:
 			if err := site.reload(); err != nil {
 				if message := err.Error(); message != lastError {
-					log.Warn().Err(err).Msg("could not reload local Markdown; keeping the previous pages")
+					log.Warn().Err(err).Msg("could not reload local blog; keeping the previous version")
 					lastError = message
 				}
 				continue
@@ -74,15 +87,32 @@ func (site *localSite) watch(ctx context.Context, interval time.Duration) {
 }
 
 func (site *localSite) reload() error {
-	pages, changed, err := loadLocalPages(site.root, *site.current.Load())
+	snapshot, changed, err := site.load(*site.current.Load())
 	if err == nil && changed {
-		site.current.Store(&pages)
-		log.Info().Int("pages", len(pages)).Msg("reloaded local Markdown pages")
+		site.current.Store(&snapshot)
+		log.Info().Int("pages", len(snapshot.pages)).Msg("reloaded local blog")
 	}
 	return err
 }
 
-func loadLocalPages(root string, previous localPages) (localPages, bool, error) {
+func (site *localSite) load(previous localSnapshot) (localSnapshot, bool, error) {
+	pages, changed, err := loadLocalPages(site.root, previous.pages, site.stylesheet != "")
+	if err != nil {
+		return localSnapshot{}, false, err
+	}
+	next := localSnapshot{pages: pages}
+	if site.stylesheet != "" {
+		theme, err := loadLocalTheme(site.root, site.stylesheet, previous.theme)
+		if err != nil {
+			return localSnapshot{}, false, fmt.Errorf("stylesheet %q: %w", site.stylesheet, err)
+		}
+		next.theme = theme
+		changed = changed || theme.info != previous.theme.info
+	}
+	return next, changed, nil
+}
+
+func loadLocalPages(root string, previous localPages, themed bool) (localPages, bool, error) {
 	pages := make(localPages)
 	changed := false
 	err := filepath.WalkDir(root, func(filename string, entry fs.DirEntry, err error) error {
@@ -134,15 +164,20 @@ func loadLocalPages(root string, previous localPages) (localPages, bool, error) 
 			pages[key] = old
 			return nil
 		}
-		body, err := readLocalMarkdown(filename, info)
+		body, err := readLocalFile(filename, info)
 		if err != nil {
 			return fmt.Errorf("%s: %w", rel, err)
 		}
-		_, body, err = markdown.ParseHeader(body)
+		header, body, err := markdown.ParseHeader(body)
 		if err != nil {
 			return fmt.Errorf("%s: %w", rel, err)
 		}
-		pages[key] = localPage{route: route, source: rel, info: info, html: markdown.ToHTML(body, true)}
+		html := markdown.ToHTML(body, true)
+		if themed {
+			title, _ := header["title"].(string)
+			html = themedDocument(title, html)
+		}
+		pages[key] = localPage{route: route, source: rel, info: info, html: html}
 		changed = true
 		return nil
 	})
@@ -153,7 +188,7 @@ func sameRevision(a, b fs.FileInfo) bool {
 	return os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
 }
 
-func readLocalMarkdown(filename string, expected fs.FileInfo) ([]byte, error) {
+func readLocalFile(filename string, expected fs.FileInfo) ([]byte, error) {
 	f, err := os.Open(filename)
 	if err != nil {
 		return nil, err
@@ -166,15 +201,15 @@ func readLocalMarkdown(filename string, expected fs.FileInfo) ([]byte, error) {
 	if !sameRevision(expected, actual) {
 		return nil, fmt.Errorf("file changed while being opened")
 	}
-	if actual.Size() > maxLocalMarkdownBytes {
-		return nil, fmt.Errorf("Markdown file exceeds 1 MiB")
+	if actual.Size() > maxLocalFileBytes {
+		return nil, fmt.Errorf("file exceeds 1 MiB")
 	}
-	body, err := io.ReadAll(io.LimitReader(f, maxLocalMarkdownBytes+1))
+	body, err := io.ReadAll(io.LimitReader(f, maxLocalFileBytes+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(body) > maxLocalMarkdownBytes {
-		return nil, fmt.Errorf("Markdown file exceeds 1 MiB")
+	if len(body) > maxLocalFileBytes {
+		return nil, fmt.Errorf("file exceeds 1 MiB")
 	}
 	after, err := f.Stat()
 	if err != nil {
@@ -189,7 +224,7 @@ func readLocalMarkdown(filename string, expected fs.FileInfo) ([]byte, error) {
 func reservedLocalPath(route string) bool {
 	first, _, _ := strings.Cut(strings.TrimPrefix(route, "/"), "/")
 	switch strings.ToLower(first) {
-	case "blogs", "markdown", "status":
+	case "blogs", "markdown", "status", "_speedybp":
 		return true
 	default:
 		return false
@@ -205,7 +240,10 @@ func localRouteKey(route string) string {
 
 func (site *localSite) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
-	page, exists := (*site.current.Load())[localRouteKey(r.URL.Path)]
+	snapshot := site.current.Load()
+	isTheme := site.stylesheet != "" && r.URL.Path == localThemeURL
+	page, exists := snapshot.pages[localRouteKey(r.URL.Path)]
+	exists = exists || isTheme
 	if !exists {
 		http.NotFound(w, r)
 		return
@@ -215,10 +253,17 @@ func (site *localSite) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	if isTheme {
+		writeCSS(w, r, snapshot.theme.css)
+		return
+	}
 	if r.URL.Path != page.route {
 		target := (&url.URL{Path: page.route, RawQuery: r.URL.RawQuery}).String()
 		http.Redirect(w, r, target, http.StatusPermanentRedirect)
 		return
+	}
+	if site.stylesheet != "" {
+		w.Header().Set("Content-Security-Policy", htmlContentPolicy+"; style-src 'self'")
 	}
 	writeHTML(w, r, page.html)
 }

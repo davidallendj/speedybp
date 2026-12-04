@@ -1,33 +1,35 @@
-##
-## Test the blog API.
-##
-
-## Create a new blog.
-POST http://localhost:5555/blog/test
+POST {{base_url}}/blogs/{{blog_id}}
+Authorization: Bearer {{publish_token}}
+Content-Type: application/json
 {
-    "title": "Test blog",
-    "description": "This is a test blog",
-    "theme": "test",
+  "name": "Hurl test blog"
 }
-HTTP 200
+HTTP 201
 
-## Confirm that the blog was created.
-GET http://localhost:5555/blog/test
+POST {{base_url}}/blogs/{{blog_id}}/posts
+Authorization: Bearer {{publish_token}}
+Content-Type: text/markdown
+```
+---
+id: intro
+title: Introduction
+---
+# Welcome
+
+Hello **world**.
+```
+HTTP 201
+
+GET {{base_url}}/blogs/{{blog_id}}/posts/intro
 HTTP 200
 [Asserts]
-jsonpath "$.id" == "test"
-jsonpath "$.metadata.title" == "Test blog"
-jsonpath "$.metadata.description" == "This is a test blog"
-jsonpath "$.metadata.theme" == "test"
-jsonpath "$.posts" == "{}"
+body contains "<strong>world</strong>"
 
-## Now, create a post.
-GET http://localhost:5555/blog/test/
-X-CSRF-TOKEN: {{csrf_token}}
-HTTP 302
+GET {{base_url}}/blogs/{{blog_id}}/posts/intro/metadata
+HTTP 200
+[Asserts]
+jsonpath "$.title" == "Introduction"
 
-## Verify the post was created.
-GET
-
-
-
+DELETE {{base_url}}/blogs/{{blog_id}}
+Authorization: Bearer {{publish_token}}
+HTTP 204
